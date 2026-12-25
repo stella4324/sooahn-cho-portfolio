@@ -1,0 +1,182 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Transportation accessibility &amp; employment outcomes | Analysis code</title><style>*{box-sizing:border-box}body{margin:0;background:#f7f6ef;color:#27373c;font:15px/1.6 Arial,sans-serif}main{max-width:1000px;margin:auto;padding:30px 26px 60px}a{color:#376773;text-underline-offset:3px}nav{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;margin-bottom:26px}h1{font-size:clamp(24px,4vw,34px);line-height:1.2;margin:8px 0 10px;letter-spacing:-.5px}header{border-bottom:1px solid #c9d8d5;padding-bottom:18px;margin-bottom:24px}p{margin:4px 0 10px}.meta{font-size:13px;color:#617477}.button{display:inline-block;background:#edf5f4;color:#365c65;padding:8px 14px;border:1px solid #a6bdbd;border-radius:5px;text-decoration:none;font-weight:600}.button:hover{background:#dcecea}.cell{margin:0 0 16px;border:1px solid #dce5e1;border-radius:6px;overflow:hidden;background:#fffefa}.cell-label{font:12px/1.4 Arial,sans-serif;color:#617477;background:#edf3f1;border-bottom:1px solid #dce5e1;padding:6px 13px}pre{margin:0;padding:15px;overflow-x:auto;white-space:pre;font:13px/1.6 Consolas,"SFMono-Regular",monospace;tab-size:4}code{font:inherit}@media(max-width:600px){main{padding:18px 14px}pre{font-size:12px}}</style></head><body><main><nav><a href="./portfolio.html">Back to portfolio</a><a href="./cv.html">CV &amp; Projects</a></nav><header><p class="meta">Analysis notebook / 2025</p><h1>Transportation accessibility &amp; employment outcomes</h1><p class="meta">35 code cells · Python</p><p class="meta">Code cells from the original analysis notebook. Outputs and source data omitted. Original execution order retained.</p><a class="button" href="./transport-analysis.ipynb" download>Download notebook (.ipynb)</a></header><section class="cell"><div class="cell-label">Cell 1</div><pre><code># 라이브러리
+import pandas as pd
+import numpy as np
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+import statsmodels
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
+import statsmodels.stats.api as sms
+
+# colab에서 한글 시각화
+!pip install koreanize-matplotlib
+import koreanize_matplotlib</code></pre></section><section class="cell"><div class="cell-label">Cell 2</div><pre><code># 데이터
+file_taxi = &quot;/content/한국교통안전공단_전국 대중교통 특별교통수단운행현황_20231231 (1).csv&quot;
+file_bus = &quot;/content/한국교통안전공단_지역별 시내버스의 저상버스 운행 노선수 현황_20220830.csv&quot;
+file_demand = &quot;/content/보건복지부_등록장애인 수_장애종별_시도별_20231231.csv&quot;
+file_emp = &quot;/content/3-10 시도별 장애인 취업자 및 고용률(2020-2024).xlsx&quot;
+file_transport = &quot;/content/외출_시_주_이용_교통수단_1순위__20251212192703.xlsx&quot;
+file_cost = &quot;/content/현재_장애로_인한_추가_소요비용_20251212192711.xlsx&quot;
+
+df_taxi = pd.read_csv(file_taxi, encoding=&#x27;CP949&#x27;)
+df_bus = pd.read_csv(file_bus, encoding=&#x27;CP949&#x27;)
+df_demand = pd.read_csv(file_demand, encoding=&#x27;CP949&#x27;)
+df_emp = pd.read_excel(file_emp)
+df_transport = pd.read_excel(file_transport, header=1)
+df_cost = pd.read_excel(file_cost, header=1)</code></pre></section><section class="cell"><div class="cell-label">Cell 3</div><pre><code># df_taxi
+df_taxi.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 4</div><pre><code>df_taxi.head()</code></pre></section><section class="cell"><div class="cell-label">Cell 5</div><pre><code># 시도 이름 표준화
+def normalize_region(name):
+    if not isinstance(name, str): return name
+
+    name = name.split(&#x27; &#x27;)[0]
+
+    region_map = {
+        &#x27;서울특별시&#x27;: &#x27;서울&#x27;, &#x27;부산광역시&#x27;: &#x27;부산&#x27;, &#x27;대구광역시&#x27;: &#x27;대구&#x27;,
+        &#x27;인천광역시&#x27;: &#x27;인천&#x27;, &#x27;광주광역시&#x27;: &#x27;광주&#x27;, &#x27;대전광역시&#x27;: &#x27;대전&#x27;,
+        &#x27;울산광역시&#x27;: &#x27;울산&#x27;, &#x27;세종특별자치시&#x27;: &#x27;세종&#x27;, &#x27;세종시&#x27;: &#x27;세종&#x27;,
+        &#x27;경기도&#x27;: &#x27;경기&#x27;, &#x27;강원도&#x27;: &#x27;강원&#x27;, &#x27;강원특별자치도&#x27;: &#x27;강원&#x27;,
+        &#x27;충청북도&#x27;: &#x27;충북&#x27;, &#x27;충청남도&#x27;: &#x27;충남&#x27;, &#x27;전라북도&#x27;: &#x27;전북&#x27;,
+        &#x27;전북특별자치도&#x27;: &#x27;전북&#x27;, &#x27;전라남도&#x27;: &#x27;전남&#x27;, &#x27;경상북도&#x27;: &#x27;경북&#x27;,
+        &#x27;경상남도&#x27;: &#x27;경남&#x27;, &#x27;제주특별자치도&#x27;: &#x27;제주&#x27;, &#x27;제주도&#x27;: &#x27;제주&#x27;
+    }
+
+    if name in region_map:
+       return region_map[name]
+
+    name = name.replace(&#x27;특별자치시&#x27;, &#x27;&#x27;).replace(&#x27;특별자치도&#x27;, &#x27;&#x27;).replace(&#x27;광역시&#x27;, &#x27;&#x27;).replace(&#x27;특별시&#x27;, &#x27;&#x27;)
+
+    return name[:2]</code></pre></section><section class="cell"><div class="cell-label">Cell 6</div><pre><code>df_taxi[&#x27;Region&#x27;] = df_taxi[&#x27;구분&#x27;].apply(normalize_region)
+df_taxi[&#x27;법정기준대수&#x27;] = pd.to_numeric(df_taxi[&#x27;법정기준대수&#x27;].astype(str).str.replace(&#x27;,&#x27;, &#x27;&#x27;), errors=&#x27;coerce&#x27;)
+df_taxi[&#x27;운행대수&#x27;] = pd.to_numeric(df_taxi[&#x27;운행대수&#x27;].astype(str).str.replace(&#x27;,&#x27;, &#x27;&#x27;), errors=&#x27;coerce&#x27;)
+df_taxi[&#x27;Taxi_Supply_Rate&#x27;] = np.where(df_taxi[&#x27;법정기준대수&#x27;] &gt; 0, df_taxi[&#x27;운행대수&#x27;] / df_taxi[&#x27;법정기준대수&#x27;]*100, 0)
+df_taxi_final = df_taxi[[&#x27;Region&#x27;, &#x27;Taxi_Supply_Rate&#x27;, &#x27;운행대수&#x27;]].copy()</code></pre></section><section class="cell"><div class="cell-label">Cell 7</div><pre><code># df_bus
+df_bus.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 8</div><pre><code>df_bus.head(3)</code></pre></section><section class="cell"><div class="cell-label">Cell 9</div><pre><code>df_bus[&#x27;Region&#x27;] = df_bus[&#x27;구분&#x27;].apply(normalize_region)
+df_bus_final = df_bus[[&#x27;Region&#x27;, &#x27;저상버스 운행노선 비율&#x27;]].copy()
+df_bus_final.columns = [&#x27;Region&#x27;, &#x27;Bus_Supply_Rate&#x27;]</code></pre></section><section class="cell"><div class="cell-label">Cell 10</div><pre><code># df_demand
+df_demand.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 11</div><pre><code>df_demand_2023 = df_demand[df_demand[&#x27;연도&#x27;] == 2023].copy()
+disability_cols = [col for col in df_demand_2023.columns if &#x27;장애&#x27; in col]
+df_demand_2023[&#x27;Total_Disabled_Pop&#x27;] = df_demand_2023[disability_cols].sum(axis=1)
+df_demand_2023[&#x27;Region&#x27;] = df_demand_2023[&#x27;시도&#x27;].apply(normalize_region)
+df_demand_final = df_demand_2023[[&#x27;Region&#x27;, &#x27;Total_Disabled_Pop&#x27;]].copy()</code></pre></section><section class="cell"><div class="cell-label">Cell 12</div><pre><code># df_emp
+df_emp.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 13</div><pre><code>df_emp.head(3)</code></pre></section><section class="cell"><div class="cell-label">Cell 14</div><pre><code>df_emp = df_emp.dropna(axis=1, how=&#x27;all&#x27;)
+df_emp.columns = [&#x27;Region_Raw&#x27;, &#x27;Total_Population&#x27;, &#x27;Employed&#x27;, &#x27;Unemployed&#x27;, &#x27;Employment_Rate&#x27;]
+df_emp_final = df_emp[df_emp[&#x27;Region_Raw&#x27;] != &#x27;합계&#x27;].copy() # &#x27;합계&#x27; (Total/National) row is usually the one with initial numeric names.
+df_emp_final[&#x27;Region&#x27;] = df_emp_final[&#x27;Region_Raw&#x27;].apply(normalize_region)
+df_emp_final = df_emp_final[[&#x27;Region&#x27;, &#x27;Employment_Rate&#x27;]].copy()</code></pre></section><section class="cell"><div class="cell-label">Cell 15</div><pre><code># 수요/공급/고용률 데이터_최종
+df_final = df_demand_final
+df_final = pd.merge(df_final, df_bus_final, on=&#x27;Region&#x27;, how=&#x27;inner&#x27;)
+df_final = pd.merge(df_final, df_taxi_final, on=&#x27;Region&#x27;, how=&#x27;inner&#x27;)
+df_final = pd.merge(df_final, df_emp_final, on=&#x27;Region&#x27;, how=&#x27;inner&#x27;)
+df_final[&#x27;Scaled_Disabled_Pop&#x27;] = df_final[&#x27;Total_Disabled_Pop&#x27;] / 10000 #회귀계수의 가독성을 높이고 다른 변수들과 스케일을 맞추기 위함
+
+df_final.head(3)</code></pre></section><section class="cell"><div class="cell-label">Cell 16</div><pre><code># 결측치 재확인
+df_final.isnull().sum()</code></pre></section><section class="cell"><div class="cell-label">Cell 17</div><pre><code>comparison = df_final.groupby(&#x27;Is_Metro&#x27;)[[&#x27;Taxi_Supply_Rate&#x27;, &#x27;Employment_Rate&#x27;]].mean()
+comparison.index = [&#x27;비광역시(도 지역)&#x27;, &#x27;광역시/특별시&#x27;]
+
+print(&quot;=== 행정 구역별 확보율 및 고용률 평균 비교 ===&quot;)
+display(comparison)</code></pre></section><section class="cell"><div class="cell-label">Cell 18</div><pre><code>Metropolitan_cities = [&#x27;서울&#x27;, &#x27;부산&#x27;, &#x27;대구&#x27;, &#x27;인천&#x27;, &#x27;광주&#x27;, &#x27;대전&#x27;, &#x27;울산&#x27;, &#x27;세종&#x27;]
+df_final[&#x27;Is_Metro&#x27;] = df_final[&#x27;Region&#x27;].apply(lambda x: 1 if x in Metropolitan_cities else 0) # 가변수
+df_final[&#x27;Is_Adequate_Supply&#x27;] = df_final[&#x27;Taxi_Supply_Rate&#x27;].apply(lambda x: 1 if x &gt;= 100 else 0) # Logit 종속 변수
+df_final[&#x27;Bus_Taxi_Interaction&#x27;] = df_final[&#x27;Bus_Supply_Rate&#x27;] * df_final[&#x27;Taxi_Supply_Rate&#x27;] # 교호작용 항</code></pre></section><section class="cell"><div class="cell-label">Cell 19</div><pre><code># 특별 교통 수단 확보율 불균형
+plt.figure(figsize=(12, 7))
+colors_taxi = [&#x27;#d9534f&#x27; if x == &#x27;서울&#x27; else &#x27;#5bc0de&#x27; for x in df_final[&#x27;Region&#x27;]]
+sns.barplot(x=&#x27;Region&#x27;, y=&#x27;Taxi_Supply_Rate&#x27;, data=df_final, palette=colors_taxi)
+plt.axhline(100, color=&#x27;black&#x27;, linestyle=&#x27;--&#x27;, alpha=0.5) # 법정기준선
+plt.title(&#x27;시도별 특별교통수단 확보율&#x27;)
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 20</div><pre><code># 장애인 고용률 불균형
+plt.figure(figsize=(12, 5))
+colors_emp = [&#x27;#d9534f&#x27; if x == &#x27;서울&#x27; else &#x27;#99cc99&#x27; for x in df_final[&#x27;Region&#x27;]]
+sns.barplot(x=&#x27;Region&#x27;, y=&#x27;Employment_Rate&#x27;, data=df_final, palette=colors_emp)
+plt.title(&#x27;시도별 장애인 고용률&#x27;)
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 21</div><pre><code># 주요 변수 간 상관관계 분석
+correlation = df_final[[&#x27;Taxi_Supply_Rate&#x27;, &#x27;Bus_Supply_Rate&#x27;,&#x27;Employment_Rate&#x27;, &#x27;Scaled_Disabled_Pop&#x27;]].corr()
+
+plt.figure(figsize=(7,6))
+sns.heatmap(correlation, annot=True, cmap=&#x27;coolwarm&#x27;, fmt=&quot;.2f&quot;)
+plt.show()
+print(correlation)</code></pre></section><section class="cell"><div class="cell-label">Cell 22</div><pre><code>plt.figure(figsize=(10, 7))
+sns.scatterplot(data=df_final, x=&#x27;Taxi_Supply_Rate&#x27;, y=&#x27;Employment_Rate&#x27;, s=100, color=&#x27;gray&#x27;)
+
+seoul = df_final[df_final[&#x27;Region&#x27;] == &#x27;서울&#x27;]
+plt.scatter(seoul[&#x27;Taxi_Supply_Rate&#x27;], seoul[&#x27;Employment_Rate&#x27;], color=&#x27;red&#x27;, s=150, label=&#x27;서울 (역설 발생)&#x27;)
+
+for i in range(len(df_final)):
+    plt.text(df_final[&#x27;Taxi_Supply_Rate&#x27;][i]+1, df_final[&#x27;Employment_Rate&#x27;][i], df_final[&#x27;Region&#x27;][i])
+
+plt.axvline(100, color=&#x27;blue&#x27;, linestyle=&#x27;:&#x27;, label=&#x27;법정 기준(100%)&#x27;)
+plt.title(&#x27;공급(확보율)과 성과(고용률)의 관계: 서울의 역설&#x27;)
+plt.xlabel(&#x27;특별교통수단 확보율 (%)&#x27;)
+plt.ylabel(&#x27;장애인 고용률 (%)&#x27;)
+plt.legend()
+plt.grid(True, alpha=0.3)
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 23</div><pre><code># &#x27;장애인 1,000명당 대수&#x27; 계산 (체감 공급량)
+plt.figure(figsize=(12, 7))
+
+ax = sns.barplot(
+    x=&#x27;Region&#x27;,
+    y=&#x27;Taxi_per_1000&#x27;,
+    data=df_final.sort_values(&#x27;Taxi_per_1000&#x27;, ascending=False)
+)
+
+for bar, region in zip(ax.patches, ax.get_xticklabels()):
+    if region.get_text() == &#x27;서울&#x27;:
+        bar.set_color(&#x27;#d9534f&#x27;)  # 빨간색
+    else:
+        bar.set_color(&#x27;#f0ad4e&#x27;)  # 나머지 색
+
+plt.title(&#x27;장애인 1,000명당 특별교통수단 대수&#x27;)
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 24</div><pre><code>print(&quot;\n=== [Model 1] 특별교통수단 확보율 결정 요인 분석 ===&quot;)
+Y1 = df_final[&#x27;Taxi_Supply_Rate&#x27;]
+X1 = df_final[[&#x27;Bus_Supply_Rate&#x27;, &#x27;Scaled_Disabled_Pop&#x27;]]
+X1 = sm.add_constant(X1)
+model1 = sm.OLS(Y1, X1).fit()
+print(model1.summary())</code></pre></section><section class="cell"><div class="cell-label">Cell 25</div><pre><code>print(&quot;\n=== [Model 1(수정)] 특별교통수단 확보율 결정 요인 분석&quot;)
+Y1 = df_final[&#x27;Taxi_Supply_Rate&#x27;]
+X1 = df_final[[&#x27;Bus_Supply_Rate&#x27;, &#x27;Scaled_Disabled_Pop&#x27;, &#x27;Is_Metro&#x27;]]
+X1 = sm.add_constant(X1)
+model1_revised = sm.OLS(Y1, X1).fit()
+print(model1_revised.summary())</code></pre></section><section class="cell"><div class="cell-label">Cell 26</div><pre><code>print(&#x27;\n=== [Model 2] 장애인 고용률 결정 요인 분석 ===&#x27;)
+Y2 = df_final[&#x27;Employment_Rate&#x27;]
+X2 = df_final[[&#x27;Taxi_Supply_Rate&#x27;, &#x27;Bus_Supply_Rate&#x27;, &#x27;Scaled_Disabled_Pop&#x27;]]
+X2 = sm.add_constant(X2)
+model2 = sm.OLS(Y2, X2).fit()
+print(model2.summary())</code></pre></section><section class="cell"><div class="cell-label">Cell 27</div><pre><code>print(&#x27;\n=== [Model 2(수정)] 장애인 고용률 결정 요인 분석 ===&#x27;)
+Y2 = df_final[&#x27;Employment_Rate&#x27;]
+X2 = df_final[[&#x27;Taxi_Supply_Rate&#x27;, &#x27;Bus_Supply_Rate&#x27;, &#x27;Scaled_Disabled_Pop&#x27;, &#x27;Is_Metro&#x27;, &#x27;Bus_Taxi_Interaction&#x27;]]
+X2 = sm.add_constant(X2)
+model2_revised = sm.OLS(Y2, X2).fit()
+print(model2_revised.summary())</code></pre></section><section class="cell"><div class="cell-label">Cell 28</div><pre><code>print(&quot;\n=== [Model 3] 로지스틱 회귀 분석 ===&quot;)
+Y3 = df_final[&#x27;Is_Adequate_Supply&#x27;]
+X3 = df_final[[&#x27;Scaled_Disabled_Pop&#x27;, &#x27;Is_Metro&#x27;]]
+X3 = sm.add_constant(X3)
+model3 = sm.Logit(Y3, X3).fit()
+print(model3.summary())</code></pre></section><section class="cell"><div class="cell-label">Cell 29</div><pre><code>df_transport.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 30</div><pre><code>df_transport.columns = [&#x27;Category&#x27;, &#x27;Transport_Type&#x27;, &#x27;Total_Count&#x27;, &#x27;Bus&#x27;, &#x27;Taxi&#x27;, &#x27;Subway&#x27;, &#x27;Special_Taxi&#x27;, &#x27;Facility_Bus&#x27;, &#x27;Shuttle_Bus&#x27;, &#x27;Bicycle_Motorcycle&#x27;, &#x27;Private_Car&#x27;, &#x27;Scooter&#x27;, &#x27;Wheelchair&#x27;, &#x27;Walk&#x27;, &#x27;Etc&#x27;]
+df_transport_final = df_transport[df_transport[&#x27;Category&#x27;] == &#x27;전체&#x27;].copy().iloc[0]</code></pre></section><section class="cell"><div class="cell-label">Cell 31</div><pre><code>transport_ratios = df_transport_final[[&#x27;Bus&#x27;, &#x27;Taxi&#x27;, &#x27;Subway&#x27;, &#x27;Special_Taxi&#x27;, &#x27;Private_Car&#x27;]].astype(float)
+labels = [&#x27;일반/저상 버스&#x27;, &#x27;일반 택시&#x27;, &#x27;지하철/전철&#x27;, &#x27;장애인 콜택시&#x27;, &#x27;자가용&#x27;]
+
+plt.figure(figsize=(9, 9))
+plt.pie(transport_ratios.values, labels=labels, autopct=&#x27;%1.1f%%&#x27;, startangle=90, colors=sns.color_palette(&#x27;Pastel2&#x27;, len(labels)))
+plt.title(&#x27;외출 시 주 이용 교통수단 의존도 (전체 장애인)&#x27;, fontsize=16)
+plt.tight_layout()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 32</div><pre><code>df_cost.info()</code></pre></section><section class="cell"><div class="cell-label">Cell 33</div><pre><code>df_cost.columns = [&#x27;Category&#x27;, &#x27;Total_Cost&#x27;, &#x27;Transportation&#x27;, &#x27;Medical&#x27;, &#x27;Education&#x27;, &#x27;Care&#x27;, &#x27;Rehab&#x27;, &#x27;Communication&#x27;, &#x27;Device_Maintenance&#x27;, &#x27;Retirement&#x27;, &#x27;Food&#x27;, &#x27;Etc&#x27;]
+df_cost_plot = df_cost[df_cost[&#x27;Category&#x27;] == &#x27;전체&#x27;].copy().iloc[0]</code></pre></section><section class="cell"><div class="cell-label">Cell 34</div><pre><code>cost_items = df_cost_plot[[&#x27;Transportation&#x27;, &#x27;Medical&#x27;, &#x27;Care&#x27;, &#x27;Rehab&#x27;, &#x27;Device_Maintenance&#x27;]].astype(float) * 1000
+cost_labels = [&#x27;교통비&#x27;, &#x27;의료비&#x27;, &#x27;보호·간병비&#x27;, &#x27;재활비&#x27;, &#x27;보조기구 유지비&#x27;]
+
+plt.figure(figsize=(12, 6))
+sns.barplot(x=cost_labels, y=cost_items.values, palette=&#x27;RdPu&#x27;)
+plt.title(&#x27;장애로 인한 월평균 추가 소요 비용 (주요 항목)&#x27;, fontsize=16)
+plt.ylabel(&#x27;월평균 비용 (원)&#x27;, fontsize=12)
+plt.xlabel(&#x27;비용 항목&#x27;, fontsize=12)
+plt.xticks(rotation=15, ha=&#x27;right&#x27;)
+plt.tight_layout()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 35</div><pre><code>from statsmodels.stats.outliers_influence import variance_inflation_factor
+
+vif_features = df_final[[&#x27;Scaled_Disabled_Pop&#x27;, &#x27;Taxi_Supply_Rate&#x27;, &#x27;Bus_Supply_Rate&#x27;, &#x27;Is_Metro&#x27;, &#x27;Bus_Taxi_Interaction&#x27;]]
+vif_features = sm.add_constant(vif_features)
+
+vif_data = pd.DataFrame()
+vif_data[&quot;feature&quot;] = vif_features.columns
+vif_data[&quot;VIF&quot;] = [variance_inflation_factor(vif_features.values, i) for i in range(len(vif_features.columns))]
+
+print(vif_data)</code></pre></section></main></body></html>

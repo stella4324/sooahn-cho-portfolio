@@ -1,0 +1,353 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Probability structure and human search behavior | Analysis code</title><style>*{box-sizing:border-box}body{margin:0;background:#f7f6ef;color:#27373c;font:15px/1.6 Arial,sans-serif}main{max-width:1000px;margin:auto;padding:30px 26px 60px}a{color:#376773;text-underline-offset:3px}nav{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;margin-bottom:26px}h1{font-size:clamp(24px,4vw,34px);line-height:1.2;margin:8px 0 10px;letter-spacing:-.5px}header{border-bottom:1px solid #c9d8d5;padding-bottom:18px;margin-bottom:24px}p{margin:4px 0 10px}.meta{font-size:13px;color:#617477}.button{display:inline-block;background:#edf5f4;color:#365c65;padding:8px 14px;border:1px solid #a6bdbd;border-radius:5px;text-decoration:none;font-weight:600}.button:hover{background:#dcecea}.cell{margin:0 0 16px;border:1px solid #dce5e1;border-radius:6px;overflow:hidden;background:#fffefa}.cell-label{font:12px/1.4 Arial,sans-serif;color:#617477;background:#edf3f1;border-bottom:1px solid #dce5e1;padding:6px 13px}pre{margin:0;padding:15px;overflow-x:auto;white-space:pre;font:13px/1.6 Consolas,"SFMono-Regular",monospace;tab-size:4}code{font:inherit}@media(max-width:600px){main{padding:18px 14px}pre{font-size:12px}}</style></head><body><main><nav><a href="./portfolio.html">Back to portfolio</a><a href="./cv.html">CV &amp; Projects</a></nav><header><p class="meta">Analysis notebook / 2026</p><h1>Probability structure and human search behavior</h1><p class="meta">43 code cells · Python</p><p class="meta">Code cells from the original analysis notebook. Outputs and source data omitted. AI tools assisted with parts of the coding.</p><a class="button" href="./search-analysis.ipynb" download>Download notebook (.ipynb)</a></header><section class="cell"><div class="cell-label">Cell 1</div><pre><code>import pandas as pd
+
+df = pd.read_csv(&quot;experiment_events_rows.csv&quot;)
+
+display(df.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 2</div><pre><code>print(&quot;total data num:&quot;, len(df))
+print(&quot;finish session num:&quot;, df.loc[df[&quot;kind&quot;] == &quot;survey&quot;, &quot;session_id&quot;].nunique())</code></pre></section><section class="cell"><div class="cell-label">Cell 3</div><pre><code>df = df.sort_values(&quot;created_at&quot;)</code></pre></section><section class="cell"><div class="cell-label">Cell 4</div><pre><code>completed_id = df.loc[df[&quot;kind&quot;] == &quot;survey&quot;, &quot;session_id&quot;]
+df = df[df[&quot;session_id&quot;].isin(completed_id)].copy()
+
+df[&quot;participants&quot;] = pd.factorize(df[&quot;session_id&quot;])[0] + 1
+df = df.drop(columns = [&quot;event_id&quot;, &quot;session_id&quot;])
+df = df.set_index(&quot;participants&quot;)
+
+print(&quot;total completed num:&quot;, df.index.nunique())
+display(df.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 5</div><pre><code>df = df.drop(columns = [&quot;created_at&quot;])
+
+df.to_csv(&quot;preprocessed_data.csv&quot;, index = True, encoding = &quot;utf-8-sig&quot;)</code></pre></section><section class="cell"><div class="cell-label">Cell 6</div><pre><code>data = df.reset_index()
+
+main = data[data[&quot;condition&quot;].isin([&quot;A&quot;, &quot;B&quot;])].copy()
+keys = [&quot;participants&quot;, &quot;trial_no&quot;, &quot;stimulus_id&quot;]
+
+trials = main.loc[main[&quot;kind&quot;] == &quot;trial_done&quot;, keys + [&quot;condition&quot;, &quot;total_clicks&quot;, &quot;rt_ms&quot;]].copy()
+trials = trials.rename(columns = {&quot;rt_ms&quot;: &quot;total_rt_ms&quot;})
+
+first = main.loc[
+    (main[&quot;kind&quot;] == &quot;click&quot;) &amp; (main[&quot;click_index&quot;] == 1), keys + [&quot;click_position&quot;, &quot;peak_position&quot;, &quot;rt_ms&quot;]
+].copy()
+
+first = first.rename(
+    columns = {&quot;click_position&quot;: &quot;first_choice&quot;, &quot;rt_ms&quot;: &quot;first_rt_ms&quot;}
+)
+
+trial_df = trials.merge(
+    first, on = keys, how = &quot;left&quot;, validate = &quot;one_to_one&quot;
+)
+
+trial_df[&quot;first_is_peak&quot;] = (trial_df[&quot;first_choice&quot;] == trial_df[&quot;peak_position&quot;]).astype(int)
+trial_df[&quot;first_correct&quot;] = (trial_df[&quot;total_clicks&quot;] == 1).astype(int)
+trial_df = trial_df.sort_values([&quot;participants&quot;, &quot;trial_no&quot;]).reset_index(drop=True)
+
+print(&quot;partipants num:&quot;, trial_df[&quot;participants&quot;].nunique())
+print(&quot;totla trial num:&quot;, len(trial_df))
+display(trial_df.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 7</div><pre><code>participants_df = (trial_df.groupby([&quot;participants&quot;, &quot;condition&quot;])
+.agg(mean_clicks = (&quot;total_clicks&quot;, &quot;mean&quot;), peak_choice_rate = (&quot;first_is_peak&quot;, &quot;mean&quot;), mena_first_rt = (&quot;first_rt_ms&quot;, &quot;mean&quot;)).reset_index()
+)
+
+display(participants_df.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 8</div><pre><code>descriptive = (participants_df.groupby(&quot;condition&quot;)
+.agg(mean_clicks = (&quot;mean_clicks&quot;, &quot;mean&quot;), sd_clicks = (&quot;mean_clicks&quot;, &quot;std&quot;), mean_peak_rate = (&quot;peak_choice_rate&quot;, &quot;mean&quot;), sd_peak_rate = (&quot;peak_choice_rate&quot;, &quot;std&quot;))
+)
+display(descriptive)</code></pre></section><section class="cell"><div class="cell-label">Cell 9</div><pre><code>from scipy.stats import ttest_rel
+
+clicks = participants_df.pivot(
+    index = &quot;participants&quot;, columns = &quot;condition&quot;, values = &quot;mean_clicks&quot;
+)
+
+t_stat, p_value = ttest_rel(
+    clicks[&quot;A&quot;], clicks[&quot;B&quot;]
+)
+
+print(f&quot;t({len(clicks) - 1}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)</code></pre></section><section class="cell"><div class="cell-label">Cell 10</div><pre><code>t_stat, p_value = ttest_rel(
+    clicks.drop(index=10)[&quot;A&quot;], clicks.drop(index=10)[&quot;B&quot;]
+)
+
+print(f&quot;t({len(clicks) - 2}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)</code></pre></section><section class="cell"><div class="cell-label">Cell 11</div><pre><code>diff = clicks[&quot;B&quot;] - clicks[&quot;A&quot;]
+
+dz = diff.mean() / diff.std()
+
+print(&quot;Cohen&#x27;s dz:&quot;, round(dz, 3))</code></pre></section><section class="cell"><div class="cell-label">Cell 12</div><pre><code>peak = participants_df.pivot(
+    index = &quot;participants&quot;, columns = &quot;condition&quot;, values = &quot;peak_choice_rate&quot;
+)
+
+t_stat, p_value = ttest_rel(
+    peak[&quot;A&quot;], peak[&quot;B&quot;]
+)
+
+print(f&quot;t({len(peak) - 1}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((peak.mean() * 100).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 13</div><pre><code>t_stat, p_value = ttest_rel(
+    peak.drop(index=10)[&quot;A&quot;], peak.drop(index=10)[&quot;B&quot;]
+)
+
+print(f&quot;t({len(peak) - 2}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((peak.mean() * 100).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 14</div><pre><code>diff = peak[&quot;B&quot;] - peak[&quot;A&quot;]
+
+dz = diff.mean() / diff.std()
+
+print(&quot;Cohen&#x27;s dz:&quot;, round(dz, 3))</code></pre></section><section class="cell"><div class="cell-label">Cell 15</div><pre><code>
+import matplotlib.pyplot as plt
+from scipy.stats import t
+
+# 가장 높은 확률을 선택하는 비율
+peak = trial_df.groupby(
+    [&quot;participants&quot;, &quot;condition&quot;]
+)[&quot;first_is_peak&quot;].mean().unstack()[[&quot;A&quot;, &quot;B&quot;]] * 100
+
+# 조건별 평균 &amp; 95% 신뢰구간
+mean = peak.mean()
+error = t.ppf(0.975, len(peak)-1) * peak.sem()
+
+# 시각화
+plt.figure(figsize = (8,5))
+
+for _, row in peak.iterrows():
+    plt.plot([&quot;A&quot;, &quot;B&quot;], row.values, alpha=0.5, color=&quot;lightgray&quot;)
+
+plt.errorbar(
+    [&quot;A&quot;, &quot;B&quot;], mean, yerr=error, fmt=&#x27;D-&#x27;, color=&quot;black&quot;, linewidth=3, markersize=7, capsize = 6, label=&quot;Mean ± 95% CI&quot;
+)
+
+plt.text(0, mean.iloc[0]+error.iloc[0]+3, f&quot;{mean.iloc[0]:.1f}%&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+plt.text(1, mean.iloc[1]+error.iloc[1]+3, f&quot;{mean.iloc[1]:.1f}%&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+
+plt.ylabel(&quot;Peak choice rate (%)&quot;)
+plt.xlabel(&quot;Condition&quot;)
+plt.ylim(0, 110)
+plt.title(&quot;First-choice Strategy by condition&quot;)
+plt.legend()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 16</div><pre><code>import matplotlib.pyplot as plt
+from scipy.stats import t
+
+# 각 조건에 따른 선택 평균
+clicks = trial_df.groupby(
+    [&quot;participants&quot;, &quot;condition&quot;]
+)[&quot;total_clicks&quot;].mean().unstack()[[&quot;A&quot;, &quot;B&quot;]] 
+
+# 조건별 평균 &amp; 95% 신뢰구간
+mean = clicks.mean()
+error = t.ppf(0.975, len(clicks)-1) * clicks.sem()
+
+# 시각화
+plt.figure(figsize = (8,5))
+
+for _, row in clicks.iterrows():
+    plt.plot([&quot;A&quot;, &quot;B&quot;], row.values, alpha=0.4)
+
+plt.errorbar(
+    [&quot;A&quot;, &quot;B&quot;], mean, yerr=error, fmt=&#x27;D-&#x27;, color=&quot;black&quot;, linewidth=3, markersize=7, capsize = 6, label=&quot;Mean ± 95% CI&quot;
+)
+
+plt.text(0, mean.iloc[0]+error.iloc[0]+0.5, f&quot;{mean.iloc[0]:.2f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+plt.text(1, mean.iloc[1]+error.iloc[1]+0.5, f&quot;{mean.iloc[1]:.2f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+
+plt.ylabel(&quot;Mean number of clicks (clicks)&quot;)
+plt.xlabel(&quot;Condition&quot;)
+plt.ylim(0,10)
+plt.title(&quot;Mean number of clicks by condition&quot;)
+plt.legend()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 17</div><pre><code>clicks = df.reset_index()
+
+clicks = clicks[
+    (clicks[&quot;kind&quot;] == &quot;click&quot;) &amp; (clicks[&quot;condition&quot;].isin([&quot;A&quot;, &quot;B&quot;])) &amp; (clicks[&quot;click_index&quot;].isin([1,2]))
+] 
+
+choices = clicks.pivot(
+    index = [&quot;participants&quot;, &quot;trial_no&quot;, &quot;condition&quot;], columns = &quot;click_index&quot;, values = &quot;click_position&quot;
+)
+
+choices = choices.dropna(subset=[1,2])
+
+choices[&quot;distance&quot;] = abs(choices[2] - choices[1])
+
+display(choices.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 18</div><pre><code>distance_wide = (
+    choices.groupby([&quot;participants&quot;, &quot;condition&quot;])[&quot;distance&quot;].mean().unstack()[[&quot;A&quot;, &quot;B&quot;]]
+)
+display(distance_wide.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 19</div><pre><code>t_stat, p_value = ttest_rel(
+    distance_wide[&quot;A&quot;], distance_wide[&quot;B&quot;]
+)
+
+print(f&quot;t({len(distance_wide) - 1}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((distance_wide.mean()).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 20</div><pre><code>t_stat, p_value = ttest_rel(
+    distance_wide.drop(index=10)[&quot;A&quot;], distance_wide.drop(index=10)[&quot;B&quot;]
+)
+
+print(f&quot;t({len(distance_wide) - 2}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((distance_wide.drop(index=10).mean()).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 21</div><pre><code>diff = distance_wide[&quot;B&quot;] - distance_wide[&quot;A&quot;]
+
+dz = diff.mean( ) / diff.std(ddof=1)
+
+print(&quot;Cohen&#x27;s dz:&quot;, round(dz,3))</code></pre></section><section class="cell"><div class="cell-label">Cell 22</div><pre><code>duration_wide = (
+    trial_df.groupby([&quot;participants&quot;, &quot;condition&quot;])[&quot;total_rt_ms&quot;].median().unstack()[[&quot;A&quot;, &quot;B&quot;]]
+)
+
+# ms를 s로 변환
+duration_wide = duration_wide / 1000
+
+display(duration_wide.head())</code></pre></section><section class="cell"><div class="cell-label">Cell 23</div><pre><code>t_stat, p_value = ttest_rel(
+    duration_wide[&quot;A&quot;], duration_wide[&quot;B&quot;]
+)
+
+print(f&quot;t({len(duration_wide) - 1}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((duration_wide.mean()).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 24</div><pre><code>t_stat, p_value = ttest_rel(
+    duration_wide.drop(index=10)[&quot;A&quot;], duration_wide.drop(index=10)[&quot;B&quot;]
+)
+
+print(f&quot;t({len(duration_wide) - 2}) = {t_stat:.3f}&quot;)
+print(f&quot;p = {p_value:.4f}&quot;)
+print((duration_wide.drop(index=10).mean()).round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 25</div><pre><code>diff = duration_wide[&quot;B&quot;] - duration_wide[&quot;A&quot;]
+
+dz = diff.mean( ) / diff.std(ddof=1)
+
+print(&quot;Cohen&#x27;s dz:&quot;, round(dz,3))</code></pre></section><section class="cell"><div class="cell-label">Cell 26</div><pre><code>import matplotlib.pyplot as plt
+from scipy.stats import t
+
+# 조건별 평균 &amp; 95% 신뢰구간
+mean = distance_wide.mean()
+error = t.ppf(0.975, len(distance_wide)-1) * distance_wide.sem()
+
+# 시각화
+plt.figure(figsize = (8,5))
+
+for participants, row in distance_wide.iterrows():
+    plt.plot([&quot;A&quot;, &quot;B&quot;], row.values, alpha=0.4)
+
+plt.errorbar(
+    [&quot;A&quot;, &quot;B&quot;], mean, yerr=error, fmt=&#x27;D-&#x27;, color=&quot;black&quot;, linewidth=3, markersize=7, capsize = 6, label=&quot;Mean ± 95% CI&quot;
+)
+
+plt.text(0, mean.iloc[0]+error.iloc[0]+0.5, f&quot;{mean.iloc[0]:.1f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+plt.text(1, mean.iloc[1]+error.iloc[1]+0.5, f&quot;{mean.iloc[1]:.1f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+
+plt.ylabel(&quot;Mean Distance (positions)&quot;)
+plt.xlabel(&quot;Condition&quot;)
+plt.ylim(1,9)
+plt.title(&quot;Mean Distance by condition&quot;)
+plt.legend()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 27</div><pre><code>duration_wide.head()
+duration_wide.max()
+duration_wide.min()</code></pre></section><section class="cell"><div class="cell-label">Cell 28</div><pre><code>import matplotlib.pyplot as plt
+from scipy.stats import t
+
+# 조건별 평균 &amp; 95% 신뢰구간
+mean = duration_wide.mean()
+error = t.ppf(0.975, len(duration_wide)-1) * duration_wide.sem()
+
+# 시각화
+plt.figure(figsize = (8,5))
+
+for _, row in duration_wide.iterrows():
+    plt.plot([&quot;A&quot;, &quot;B&quot;], row.values, alpha=0.5, color=&#x27;lightgray&#x27;)
+
+plt.errorbar(
+    [&quot;A&quot;, &quot;B&quot;], mean, yerr=error, fmt=&#x27;D-&#x27;, color=&quot;black&quot;, linewidth=3, markersize=7, capsize = 6, label=&quot;Mean ± 95% CI&quot;
+)
+
+plt.text(0, mean.iloc[0]+error.iloc[0]+0.5, f&quot;{mean.iloc[0]:.1f}s&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+plt.text(1, mean.iloc[1]+error.iloc[1]+0.5, f&quot;{mean.iloc[1]:.1f}s&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+
+plt.ylabel(&quot;Mean Duration (s)&quot;)
+plt.xlabel(&quot;Condition&quot;)
+plt.ylim(2, 20)
+plt.title(&quot;Mean Duration by condition&quot;)
+plt.legend()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 29</div><pre><code>print(&quot;A more longer:&quot;, (duration_wide[&quot;B&quot;] - duration_wide[&quot;A&quot;] &lt; 0).sum())
+print(&quot;B more longer:&quot;, (duration_wide[&quot;B&quot;] - duration_wide[&quot;A&quot;] &gt; 0).sum())
+print(&quot;same:&quot;, (duration_wide[&quot;B&quot;] - duration_wide[&quot;A&quot;] == 0).sum())</code></pre></section><section class="cell"><div class="cell-label">Cell 30</div><pre><code>diff = duration_wide[&quot;B&quot;] - duration_wide[&quot;A&quot;]</code></pre></section><section class="cell"><div class="cell-label">Cell 31</div><pre><code>A_group_t = diff[diff &lt; 0].index
+B_group_t = diff[diff &gt; 0].index
+
+peak_rate = (trial_df.groupby(&quot;participants&quot;)[&quot;first_is_peak&quot;].mean() * 100)
+
+print(&quot;A group:&quot;, peak_rate.loc[A_group_t].mean())
+print(&quot;B group:&quot;, peak_rate.loc[B_group_t].mean())</code></pre></section><section class="cell"><div class="cell-label">Cell 32</div><pre><code>difference = distance_wide[&quot;B&quot;] - distance_wide[&quot;A&quot;]
+
+print(&quot;A more longer:&quot;, (difference &lt; 0).sum())
+print(&quot;B more longer:&quot;, (difference &gt; 0).sum())
+print(&quot;same:&quot;, (difference == 0).sum())
+
+print(&quot;A more longer index:&quot;)
+print(difference[difference &lt; 0].index.tolist())</code></pre></section><section class="cell"><div class="cell-label">Cell 33</div><pre><code>difference.head()</code></pre></section><section class="cell"><div class="cell-label">Cell 34</div><pre><code>import matplotlib.pyplot as plt
+from scipy.stats import t
+
+# 조건별 평균 &amp; 95% 신뢰구간
+mean = distance_wide.mean()
+error = t.ppf(0.975, len(distance_wide)-1) * distance_wide.sem()
+
+# 시각화
+plt.figure(figsize = (8,5))
+
+shown = []
+for participants, row in distance_wide.iterrows():
+    label = &quot;A &gt; B&quot; if row[&quot;A&quot;] &gt; row[&quot;B&quot;] else &quot;B &gt; A&quot;
+    if label in shown:
+        label = &quot;_nolegend_&quot;
+    else:
+        shown.append(label)
+    plt.plot([&quot;A&quot;, &quot;B&quot;], row.values, alpha=0.4, color = &#x27;purple&#x27; if row[&quot;A&quot;] &gt; row[&quot;B&quot;] else &quot;orange&quot;, label=label)
+
+plt.errorbar(
+    [&quot;A&quot;, &quot;B&quot;], mean, yerr=error, fmt=&#x27;D-&#x27;, color=&quot;black&quot;, linewidth=3, markersize=7, capsize = 6, label=&quot;Mean ± 95% CI&quot;
+)
+
+plt.text(0, mean.iloc[0]+error.iloc[0]+0.5, f&quot;{mean.iloc[0]:.1f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+plt.text(1, mean.iloc[1]+error.iloc[1]+0.5, f&quot;{mean.iloc[1]:.1f}&quot; , fontweight=&quot;bold&quot;, color=&quot;black&quot;)
+
+plt.ylabel(&quot;Mean Distance (positions)&quot;)
+plt.xlabel(&quot;Condition&quot;)
+plt.ylim(1,9)
+plt.title(&quot;Mean Distance by condition&quot;)
+plt.legend()
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 35</div><pre><code>A_group = difference[difference &lt; 0].index
+B_group = difference[difference &gt; 0].index
+
+peak_rate = (trial_df.groupby(&quot;participants&quot;)[&quot;first_is_peak&quot;].mean() * 100)
+
+print(&quot;A group:&quot;, peak_rate.loc[A_group].mean())
+print(&quot;B group:&quot;, peak_rate.loc[B_group].mean())</code></pre></section><section class="cell"><div class="cell-label">Cell 36</div><pre><code>peak_by_condition = (
+    trial_df.groupby([&quot;participants&quot;, &quot;condition&quot;])[&quot;first_is_peak&quot;].mean().unstack() * 100
+)
+
+print(&quot;A group:&quot;)
+print(peak_by_condition.loc[A_group].mean())
+
+print(&quot;B group:&quot;)
+print(peak_by_condition.loc[B_group].mean())</code></pre></section><section class="cell"><div class="cell-label">Cell 37</div><pre><code>from scipy.stats import spearmanr
+
+peak_rate = (
+    trial_df.groupby(&quot;participants&quot;)[&quot;first_is_peak&quot;].mean() * 100
+)
+
+rho, p = spearmanr (peak_rate, difference)
+
+print(&quot;Spearman rho:&quot;, round(rho, 3))
+print(&quot;p-vlaue:&quot;, round(p, 4))
+print(f&quot;p-value: {p:.3e}&quot;)</code></pre></section><section class="cell"><div class="cell-label">Cell 38</div><pre><code>import numpy as np
+
+difference = distance_wide[&quot;B&quot;] - distance_wide[&quot;A&quot;]
+
+exception_ids = difference[difference &lt; 0].index
+print(&quot;exception:&quot;, exception_ids)
+
+compare = trial_df.copy()
+compare[&quot;group&quot;] = np.where(compare[&quot;participants&quot;].isin(exception_ids), &quot;Exception&quot;,&quot;Others&quot;)
+
+print(compare.groupby([&quot;group&quot;, &quot;condition&quot;])[&quot;first_is_peak&quot;].agg([&quot;mean&quot;, &quot;count&quot;]))</code></pre></section><section class="cell"><div class="cell-label">Cell 39</div><pre><code>compare[&quot;peak_gap&quot;] = abs(compare[&quot;first_choice&quot;] - compare[&quot;peak_position&quot;])
+
+print(compare.groupby([&quot;group&quot;, &quot;condition&quot;])[&quot;peak_gap&quot;].mean().round(2))</code></pre></section><section class="cell"><div class="cell-label">Cell 40</div><pre><code>plt.figure(figsize = (8,5))
+
+plt.scatter(peak_rate.loc[A_group], difference.loc[A_group], color=&quot;purple&quot;, label = &quot;A &gt; B&quot;)
+plt.scatter(peak_rate.loc[B_group], difference.loc[B_group], color=&quot;orange&quot;, label = &quot;B &gt; A&quot;)
+
+#기준선
+plt.axhline(y=0, color=&quot;black&quot;, linestyle= &#x27;--&#x27;, label= &quot;No difference (B-A=0)&quot;)
+
+plt.xlabel(&quot;Peak choice rate (%)&quot;)
+plt.ylabel(&quot;Distance difference (B-A, positions)&quot;)
+plt.title(&quot;Peak Choice Rate and Distance Difference&quot;)
+plt.legend()
+
+plt.show()</code></pre></section><section class="cell"><div class="cell-label">Cell 41</div><pre><code>trial_df.head()</code></pre></section><section class="cell"><div class="cell-label">Cell 42</div><pre><code>trial_df.head()</code></pre></section><section class="cell"><div class="cell-label">Cell 43</div><pre><code>df.head()</code></pre></section></main></body></html>
